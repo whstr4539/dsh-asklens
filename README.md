@@ -61,7 +61,7 @@ AskLens（包名 `dsh-asklens`）是一个 [DeepSeek Harness](https://github.com
 
 ### 从 npm / 社区市场
 
-`dsh-asklens` 发布到 npm 后，可以直接通过 DSH CLI 安装：
+可以直接通过 DSH CLI 安装：
 
 ```powershell
 dsh plugin --profile web add dsh-asklens@latest
