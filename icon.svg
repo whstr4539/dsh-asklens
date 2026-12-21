@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="AskLens 机器人图标">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#25282e"/>
+      <stop offset="1" stop-color="#15171a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="48%" r="50%">
+      <stop offset="0" stop-color="#68cbff" stop-opacity=".20"/>
+      <stop offset="1" stop-color="#68cbff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)" stroke="#3b4048" stroke-width="2"/>
+  <circle cx="64" cy="62" r="48" fill="url(#glow)"/>
+
+  <g transform="translate(16 16) scale(4)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- helmet -->
+    <path d="M7.2 5.2 C7 2.9 17 2.9 16.8 5.2 L17.7 13.3 C18 15.8 14.8 18 13.2 20.2 L10.8 20.2 C9.2 18 6 15.8 6.3 13.3 Z"
+          stroke="#f5f5f5" stroke-width="1.35"/>
+
+    <!-- faceplate -->
+    <path d="M8.5 6.6 L15.5 6.6 L16.4 12.6 L13.5 17.4 L10.5 17.4 L7.6 12.6 Z"
+          stroke="#68cbff" stroke-opacity=".68" stroke-width=".82"/>
+
+    <!-- ears -->
+    <rect x="3.6" y="9.4" width="2" height="5.2" rx=".9" stroke="#d4d4d4" stroke-width="1.1"/>
+    <rect x="18.4" y="9.4" width="2" height="5.2" rx=".9" stroke="#d4d4d4" stroke-width="1.1"/>
+
+    <!-- antenna -->
+    <path d="M12 3.5 L12 1.6" stroke="#f5f5f5" stroke-width="1.1"/>
+    <circle cx="12" cy="1.1" r=".85" fill="#68cbff"/>
+
+    <!-- glowing eye slits -->
+    <path d="M8.6 10.1 L11.2 10.8 L10.7 12.2 L8.2 11.4 Z" fill="#68cbff"/>
+    <path d="M15.4 10.1 L12.8 10.8 L13.3 12.2 L15.8 11.4 Z" fill="#68cbff"/>
+
+    <!-- ridge and mouth -->
+    <path d="M12 8.3 L12 13.8" stroke="#f5f5f5" stroke-opacity=".72" stroke-width=".78"/>
+    <path d="M10.5 15.2 L13.5 15.2" stroke="#68cbff" stroke-width=".86"/>
+  </g>
+</svg>

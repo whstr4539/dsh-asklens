@@ -1,0 +1,7 @@
+# AskLens bundle patch (forked from sunclxxx/dsh-select, MIT)
+# Auto-mounts the host plugin and web settings UI when installed via:
+#   dsh plugin --profile web add <package-or-path>
+- insert:
+    - id: dsh-asklens
+      name: 'dsh-asklens'
+      disabled: !!js "[...ctx.loader.entries()].some((e) => e.options.name === 'dsh-asklens' && e.options.id !== 'dsh-asklens' && !e.disabled)"

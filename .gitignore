@@ -1,0 +1,15 @@
+node_modules/
+*.log
+*.tmp
+*.exe
+*.dll
+*.pdb
+dist/
+coverage/
+.env
+.env.*
+.vs/
+bin/
+obj/
+.DS_Store
+Thumbs.db
