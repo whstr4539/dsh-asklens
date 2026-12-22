@@ -84,7 +84,7 @@ test("ask, follow-up and translate run through Cordis and the real DSH LLM runti
 
   const plugin = ctx.plugin((host) => apply(host, {
     spawnHelper() {
-      setImmediate(() => send({ type: "ready", version: "2.3.0", pid: 1 }));
+      setImmediate(() => send({ type: "ready", version: "2.4.0", pid: 1 }));
       return pipe;
     }
   }));

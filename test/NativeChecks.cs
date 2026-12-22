@@ -8,6 +8,7 @@ using System.Drawing.Imaging;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Automation;
 using System.Windows.Forms;
 
@@ -77,6 +78,12 @@ namespace DshSelect
                     CheckSettingsDialog();
                     CheckAnswerWindow();
                     CheckImageWindow();
+                    CheckReasoningControls();
+                    return 0;
+                }
+                if (args.Length == 1 && args[0] == "web")
+                {
+                    CheckWebAnswerView();
                     return 0;
                 }
                 if (args.Length == 1 && args[0] == "clipboard")
@@ -97,7 +104,7 @@ namespace DshSelect
                     using (var window = new Form()) CheckClipboard(window.Handle);
                     return 0;
                 }
-                throw new InvalidOperationException("usage: NativeChecks ui|selection|clipboard|pipe");
+                throw new InvalidOperationException("usage: NativeChecks ui|web|selection|clipboard|pipe");
             }
             catch (Exception error)
             {
@@ -212,7 +219,7 @@ namespace DshSelect
                 string requestId = win.CurrentRequestId;
                 win.HandleHostMessage(new Dictionary<string, object> {
                     { "type", "delta" }, { "requestId", requestId },
-                    { "text", "## 调度器\n\n它用 **G、M、P** 三个角色协作：\n\n- `G`：待执行的任务\n- `M`：操作系统线程\n- `P`：调度上下文\n\n```go\ngo func() { work() }()\n```" }
+                    { "text", "## 调度器\n\n它用 **G、M、P** 三个角色协作：\n\n- `G`：待执行的任务\n- `M`：操作系统线程\n- `P`：调度上下文\n\n| 角色 | 职责 | 并行单位 |\n| --- | --- | --- |\n| G | 待执行的任务 | goroutine |\n| M | 操作系统线程 | OS thread |\n| P | 调度上下文 | logical processor |\n\n并行度：$T_{\\text{wall}} \\approx \\dfrac{W}{P}$\n\n```go\ngo func() { work() }()\n```" }
                 });
                 win.HandleHostMessage(new Dictionary<string, object> {
                     { "type", "done" }, { "requestId", requestId }, { "provider", "fixture" }, { "model", "fixture" }
@@ -227,8 +234,21 @@ namespace DshSelect
                     { "type", "done" }, { "requestId", followupId }, { "provider", "fixture" }, { "model", "fixture" }
                 });
                 Application.DoEvents();
-                System.Threading.Thread.Sleep(80);
-                Application.DoEvents();
+                if (!win.TranscriptView.IsWebViewDisabledForTest)
+                {
+                    WaitForUi(() => win.TranscriptView.IsWebReadyForTest || win.TranscriptView.IsWebFailedForTest,
+                        20000, "WebView2 did not become ready for the preview");
+                    if (win.TranscriptView.IsWebFailedForTest) throw new InvalidOperationException("WebView2 failed while rendering the preview.");
+                    WaitForUi(() => ExecuteScript(win.TranscriptView,
+                        "document.querySelectorAll('#content table').length") == "1" &&
+                        ExecuteScript(win.TranscriptView, "document.querySelectorAll('#content .katex').length") != "0",
+                        15000, "the preview table and formula did not render");
+                }
+                else
+                {
+                    System.Threading.Thread.Sleep(80);
+                    Application.DoEvents();
+                }
                 CaptureWindow(win, Path.Combine(directory, "answer.png"));
 
                 win.SaveButton.PerformClick();
@@ -451,8 +471,11 @@ namespace DshSelect
                     "initial ask payload");
 
                 Check(win.InputBox.Visible && win.InputBox.Parent.Visible, "ask composer is always visible");
-                Check(win.InputBox.Parent.Top >= win.TranscriptBox.Bottom,
+                Check(win.InputBox.Parent.Top >= win.TranscriptView.Bottom,
                     "follow-up input is below the transcript");
+                Check(win.MaximizeBox, "answer window can be maximized");
+                Check(win.Width > NativeMethods.Scale(420, NativeMethods.GetDpiScale(IntPtr.Zero)),
+                    "answer window opens with a table-friendly default width");
                 Check(win.TurnCount == 0, "no completed turn before the first answer");
                 Check(!win.SendButton.Enabled, "send disabled without a completed answer");
                 var buttonTexts = AllControls(win).OfType<Button>().Select(button => button.Text).ToList();
@@ -674,6 +697,166 @@ namespace DshSelect
             }
             if (failure != null) throw failure;
             return selection;
+        }
+
+        private static void WaitForUi(Func<bool> condition, int timeoutMs, string message)
+        {
+            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (true)
+            {
+                if (condition()) return;
+                if (DateTime.UtcNow >= deadline) throw new TimeoutException(message);
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+        }
+
+        private static string ExecuteScript(AnswerView view, string script, int timeoutMs = 10000)
+        {
+            Task<string> task = view.ExecuteScriptForTest(script);
+            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (!task.IsCompleted)
+            {
+                if (DateTime.UtcNow >= deadline) throw new TimeoutException("WebView2 script timed out: " + script);
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+            return task.GetAwaiter().GetResult();
+        }
+
+        private static void CheckWebAnswerView()
+        {
+            var sent = new List<Dictionary<string, object>>();
+            using (var win = new AnswerWindow(
+                CreateSampleConfig(), "ask", "项目进度表", false, new Point(240, 200), false,
+                sent.Add, w => { }))
+            {
+                win.StartPosition = FormStartPosition.Manual;
+                win.Location = new Point(80, 80);
+                win.Show();
+                win.Begin();
+                WaitForUi(delegate
+                {
+                    if (win.TranscriptView.IsWebFailedForTest)
+                        throw new InvalidOperationException("WebView2 failed to initialize for the answer window.");
+                    return win.TranscriptView.IsWebReadyForTest;
+                }, 20000, "WebView2 page did not become ready");
+
+                string requestId = win.CurrentRequestId;
+                string markdown =
+                    "### 进度表\n\n" +
+                    "| 活动 | 最早开始 | 最迟开始 | 松弛时间 |\n" +
+                    "| --- | --- | --- | --- |\n" +
+                    "| 2.3 | $71$ | $83$ | $12$ |\n" +
+                    "| 2.4 | $81$ | $93$ | $\\frac{12}{1}$ |\n" +
+                    "| 2.5 | $91$ | $103$ | $12$ |\n\n" +
+                    "进度公式：$$\\Delta = \\frac{a}{b}$$\n\n" +
+                    "$$\n\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}\n$$\n\n" +
+                    "**重点**：`let x = 1;`";
+                win.HandleHostMessage(new Dictionary<string, object> {
+                    { "type", "delta" }, { "requestId", requestId }, { "text", markdown }
+                });
+                win.HandleHostMessage(new Dictionary<string, object> {
+                    { "type", "done" }, { "requestId", requestId },
+                    { "provider", "fixture" }, { "model", "fixture-model" }
+                });
+
+                WaitForUi(() => ExecuteScript(win.TranscriptView,
+                    "document.querySelectorAll('#content table').length") == "1",
+                    15000, "Markdown table did not render");
+                Check(ExecuteScript(win.TranscriptView,
+                    "document.querySelectorAll('#content .table-scroll').length") == "1",
+                    "table has a horizontal-scroll wrapper");
+                Check(int.Parse(ExecuteScript(win.TranscriptView,
+                    "document.querySelectorAll('#content .katex').length")) >= 7,
+                    "inline and display formulas are rendered by KaTeX");
+                Check(ExecuteScript(win.TranscriptView,
+                    "document.querySelectorAll('#content .katex-display').length") != "0",
+                    "display math is present");
+                Check(ExecuteScript(win.TranscriptView,
+                    "document.querySelectorAll('#content td .katex').length") != "0",
+                    "formulas inside table cells render");
+                Check(ExecuteScript(win.TranscriptView,
+                    "document.querySelector('#content').innerText.includes('进度表')") == "true",
+                    "heading text is visible");
+                Check(ExecuteScript(win.TranscriptView,
+                    "!document.querySelector('#content').innerText.includes('$$')") == "true",
+                    "display math is not left as raw dollar syntax");
+                Check(ExecuteScript(win.TranscriptView,
+                    "!document.querySelector('#content').innerText.includes('| ---')") == "true",
+                    "table separator is not left as raw text");
+                Check(ExecuteScript(win.TranscriptView,
+                    "document.querySelectorAll('#content .block-label').length") != "0",
+                    "source and answer labels are rendered");
+                Check(!win.TranscriptView.IsUsingFallbackForTest,
+                    "WebView2, not the RichTextBox fallback, is active");
+
+                float scale = NativeMethods.GetDpiScale(IntPtr.Zero);
+                win.Width = Math.Max(win.MinimumSize.Width, NativeMethods.Scale(600, scale));
+                Application.DoEvents();
+                int narrowWidth = win.Width;
+                win.Begin();
+                string wideId = win.CurrentRequestId;
+                string wideTable =
+                    "| 活动编号 | 最早开始时间 | 最迟开始时间 | 总时差 | 自由时差 | 前置活动 |\n" +
+                    "| --- | --- | --- | --- | --- | --- |\n" +
+                    "| A-2.4 | 81 天 | 93 天 | 12 天 | 12 天 | A-2.3、A-2.2 与 A-2.1 |\n" +
+                    "| A-2.5 | 91 天 | 103 天 | 12 天 | 0 天 | A-2.4 与 A-2.3 |\n";
+                win.HandleHostMessage(new Dictionary<string, object> {
+                    { "type", "delta" }, { "requestId", wideId }, { "text", wideTable }
+                });
+                win.HandleHostMessage(new Dictionary<string, object> {
+                    { "type", "done" }, { "requestId", wideId },
+                    { "provider", "fixture" }, { "model", "fixture-model" }
+                });
+                WaitForUi(() => win.Width > narrowWidth, 10000, "wide table did not auto-expand the window");
+                Check(int.Parse(ExecuteScript(win.TranscriptView,
+                    "document.querySelectorAll('#content table').length")) >= 2,
+                    "second table rendered before auto-fit");
+                win.Close();
+                Application.DoEvents();
+            }
+        }
+
+        private static void CheckReasoningControls()
+        {
+            var sent = new List<Dictionary<string, object>>();
+            using (var win = new AnswerWindow(
+                CreateSampleConfig(), "ask", "selected", false, new Point(240, 200), false,
+                sent.Add, w => { }))
+            {
+                win.StartPosition = FormStartPosition.Manual;
+                win.Location = new Point(-4000, -4000);
+                win.Show();
+                Check(win.EffortSliderForTest.SelectedEffortId == "high",
+                    "speed slider starts on the effective default effort");
+                Check(win.EffortSliderForTest.Enabled, "speed slider is enabled when the model has tiers");
+                Check(!win.DefaultEffortButtonForTest.Enabled, "default button is idle without a per-chat override");
+                win.EffortSliderForTest.SelectedIndex = 0;
+                Check(win.EffortSliderForTest.SelectedEffortId == "off", "slider reaches the fastest tier");
+                Check(win.DefaultEffortButtonForTest.Enabled, "changing the slider enables the reset action");
+                win.Begin();
+                Check((string)sent.Last()["reasoningEffort"] == "off", "per-chat speed override travels with the run");
+                string firstId = win.CurrentRequestId;
+                win.HandleHostMessage(new Dictionary<string, object> {
+                    { "type", "delta" }, { "requestId", firstId }, { "text", "ok" }
+                });
+                win.HandleHostMessage(new Dictionary<string, object> {
+                    { "type", "done" }, { "requestId", firstId },
+                    { "provider", "fixture" }, { "model", "fixture-model" }
+                });
+                win.EffortSliderForTest.SelectedIndex = 3;
+                Check(win.EffortSliderForTest.SelectedEffortId == "max", "slider reaches the deepest tier");
+                win.InputBox.Text = "继续";
+                Application.DoEvents();
+                win.SendButton.PerformClick();
+                Check((string)sent.Last()["reasoningEffort"] == "max", "next turns use the newly selected speed");
+                win.DefaultEffortButtonForTest.PerformClick();
+                Check(win.EffortSliderForTest.SelectedEffortId == "high", "reset follows the configured default again");
+                Check(!win.DefaultEffortButtonForTest.Enabled, "reset clears the per-chat override");
+                win.Close();
+                Application.DoEvents();
+            }
         }
 
         private static void CheckSelection()

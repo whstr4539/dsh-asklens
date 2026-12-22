@@ -46,13 +46,18 @@ namespace DshSelect
         private readonly Button _save;
         private readonly Button _stop;
         private readonly Button _sendButton;
-        private readonly RichTextBox _transcript;
+        private readonly AnswerView _transcript;
         private readonly TextBox _input;
         private readonly FlowLayoutPanel _actions;
         private readonly TableLayoutPanel _composer;
+        private readonly TableLayoutPanel _speedRow;
+        private readonly ReasoningSpeedSlider _effortSlider;
+        private readonly Label _effortValue;
+        private readonly Button _defaultEffortButton;
         private readonly System.Windows.Forms.Timer _renderTimer;
         private readonly Font _bodyFont;
         private readonly Font _smallFont;
+        private readonly int _bodyFontPixels;
 
         private readonly List<Turn> _turns = new List<Turn>();
         private readonly StringBuilder _currentAnswer = new StringBuilder();
@@ -70,6 +75,13 @@ namespace DshSelect
         private bool _streaming;
         private bool _saving;
         private bool _wiped;
+        private bool _userResized;
+        private bool _updatingSpeed;
+        private string _effortOverride = "";
+        private string _requestEffort = "";
+        private string _routeProvider = "";
+        private string _routeModel = "";
+        private string _routeEffortForDisplay = "";
 
         public AnswerWindow(
             HelperConfig config,
@@ -105,7 +117,7 @@ namespace DshSelect
             ShowIcon = false;
             TopMost = true;
             MinimizeBox = false;
-            MaximizeBox = false;
+            MaximizeBox = true;
             AutoScaleMode = AutoScaleMode.None;
             BackColor = _palette.Surface;
             ForeColor = _palette.TextPrimary;
@@ -114,12 +126,13 @@ namespace DshSelect
 
             _bodyFont = new Font("Microsoft YaHei UI", 13f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
             _smallFont = new Font("Microsoft YaHei UI", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+            _bodyFontPixels = Math.Max(9, (int)Math.Round(_bodyFont.Size / _scale));
 
             var root = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 3,
+                RowCount = 4,
                 BackColor = _palette.Surface,
                 Padding = new Padding(Px(8), Px(8), Px(8), Px(8)),
                 Margin = Padding.Empty
@@ -127,6 +140,7 @@ namespace DshSelect
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(40)));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             var top = new TableLayoutPanel
@@ -172,22 +186,70 @@ namespace DshSelect
             top.Controls.Add(_status, 0, 0);
             top.Controls.Add(_actions, 1, 0);
 
-            _transcript = new RichTextBox
+            _transcript = new AnswerView(_palette, _scale, _bodyFontPixels)
             {
-                Dock = DockStyle.Fill,
-                BorderStyle = BorderStyle.None,
-                BackColor = _palette.Surface,
-                ForeColor = _palette.TextPrimary,
-                Font = _bodyFont,
-                ReadOnly = true,
-                DetectUrls = false,
-                HideSelection = false,
-                ScrollBars = RichTextBoxScrollBars.Vertical,
-                WordWrap = true,
-                TabStop = false,
                 Margin = new Padding(0, Px(4), 0, Px(4))
             };
-            _transcript.HandleCreated += (s, e) => NativeMethods.ApplyTextTheme(_transcript, _palette);
+            _transcript.ContentWidthMeasured += OnContentWidthMeasured;
+
+            _speedRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 4,
+                RowCount = 1,
+                BackColor = _palette.Surface,
+                Margin = new Padding(0, Px(2), 0, Px(2)),
+                Padding = Padding.Empty
+            };
+            _speedRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _speedRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            _speedRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _speedRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+            var speedCaption = new Label
+            {
+                Text = "思考速度",
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                ForeColor = _palette.TextMuted,
+                Font = _smallFont,
+                Margin = new Padding(0, Px(6), Px(8), 0)
+            };
+            _effortSlider = new ReasoningSpeedSlider(_palette, _scale)
+            {
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Height = Px(32),
+                MinimumSize = new Size(Px(130), Px(30))
+            };
+            _effortSlider.SelectedIndexChanged += EffortSliderOnChanged;
+            _effortValue = new Label
+            {
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                ForeColor = _palette.TextSecondary,
+                Font = _smallFont,
+                Margin = new Padding(Px(8), Px(6), Px(4), 0),
+                MinimumSize = new Size(Px(92), 0)
+            };
+            _defaultEffortButton = MakeButton("默认", _smallFont);
+            _defaultEffortButton.AutoSize = false;
+            _defaultEffortButton.Size = new Size(Px(48), Px(28));
+            _defaultEffortButton.MinimumSize = new Size(Px(48), Px(28));
+            _defaultEffortButton.Margin = new Padding(Px(4), Px(2), 0, 0);
+            _defaultEffortButton.AccessibleName = "恢复默认思考速度";
+            _defaultEffortButton.AccessibleDescription = "清除本次对话的速度覆盖，恢复跟随 DSH 默认设置。";
+            _defaultEffortButton.Click += (s, e) =>
+            {
+                _effortOverride = "";
+                _routeEffortForDisplay = "";
+                UpdateSpeedControl();
+            };
+            _speedRow.Controls.Add(speedCaption, 0, 0);
+            _speedRow.Controls.Add(_effortSlider, 1, 0);
+            _speedRow.Controls.Add(_effortValue, 2, 0);
+            _speedRow.Controls.Add(_defaultEffortButton, 3, 0);
 
             _composer = new TableLayoutPanel
             {
@@ -245,7 +307,8 @@ namespace DshSelect
 
             root.Controls.Add(top, 0, 0);
             root.Controls.Add(_transcript, 0, 1);
-            root.Controls.Add(_composer, 0, 2);
+            root.Controls.Add(_speedRow, 0, 2);
+            root.Controls.Add(_composer, 0, 3);
             Controls.Add(root);
 
             _copy.Click += (s, e) => CopyAnswer();
@@ -261,6 +324,7 @@ namespace DshSelect
             };
 
             FormClosing += OnFormClosing;
+            ResizeBegin += (s, e) => { _userResized = true; };
             FormClosed += (s, e) =>
             {
                 _wiped = true;
@@ -276,6 +340,7 @@ namespace DshSelect
             };
 
             SetInitialBounds(anchor, preferAbove);
+            UpdateSpeedControl();
             UpdateControls();
         }
 
@@ -304,17 +369,241 @@ namespace DshSelect
             return button;
         }
 
+        private HelperModel FindModel(string provider, string model)
+        {
+            if (string.IsNullOrEmpty(provider) || string.IsNullOrEmpty(model)) return null;
+            for (int i = 0; i < _config.Models.Count; i++)
+            {
+                HelperModel item = _config.Models[i];
+                if (string.Equals(item.Provider, provider, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(item.Model, model, StringComparison.OrdinalIgnoreCase))
+                    return item;
+            }
+            return null;
+        }
+
+        private HelperModel ResolveSpeedModel()
+        {
+            HelperModel model = FindModel(_routeProvider, _routeModel);
+            if (model != null) return model;
+            model = FindModel(_config.ModelProvider, _config.Model);
+            if (model != null) return model;
+            model = FindModel(_config.DefaultModelProvider, _config.DefaultModel);
+            if (model != null) return model;
+            for (int i = 0; i < _config.Models.Count; i++)
+            {
+                if (_config.Models[i].Efforts.Count > 0) return _config.Models[i];
+            }
+            return _config.Models.Count > 0 ? _config.Models[0] : null;
+        }
+
+        private static HelperEffort FindEffort(HelperModel model, string id)
+        {
+            if (model == null || string.IsNullOrEmpty(id)) return null;
+            for (int i = 0; i < model.Efforts.Count; i++)
+            {
+                if (string.Equals(model.Efforts[i].Id, id, StringComparison.OrdinalIgnoreCase))
+                    return model.Efforts[i];
+            }
+            return null;
+        }
+
+        private static int EffortSpeedRank(string id)
+        {
+            switch ((id ?? "").Trim().ToLowerInvariant())
+            {
+                case "off": return 0;
+                case "none": return 1;
+                case "disabled": return 2;
+                case "minimal": return 3;
+                case "min": return 4;
+                case "low": return 5;
+                case "medium":
+                case "med": return 6;
+                case "normal": return 7;
+                case "high": return 8;
+                case "xhigh": return 9;
+                case "max": return 10;
+                default: return 100;
+            }
+        }
+
+        private static HelperEffort FastestEffort(HelperModel model)
+        {
+            if (model == null || model.Efforts.Count == 0) return null;
+            HelperEffort fastest = model.Efforts[0];
+            int bestRank = EffortSpeedRank(fastest.Id);
+            for (int i = 1; i < model.Efforts.Count; i++)
+            {
+                int rank = EffortSpeedRank(model.Efforts[i].Id);
+                if (rank < bestRank)
+                {
+                    fastest = model.Efforts[i];
+                    bestRank = rank;
+                }
+            }
+            return fastest;
+        }
+
+        private string ConfiguredEffortId(HelperModel model)
+        {
+            if (model == null || model.Efforts.Count == 0) return "";
+            string configured = (_config.ReasoningEffort ?? "").Trim().ToLowerInvariant();
+            if (configured == "auto")
+            {
+                HelperEffort fastest = FastestEffort(model);
+                return fastest == null ? "" : fastest.Id;
+            }
+            if (configured.Length > 0 && configured != "inherit")
+            {
+                HelperEffort explicitEffort = FindEffort(model, configured);
+                if (explicitEffort != null) return explicitEffort.Id;
+            }
+            HelperEffort inherited = FindEffort(model, _config.DefaultReasoningEffort);
+            if (inherited != null) return inherited.Id;
+            HelperEffort fallback = FindEffort(model, model.DefaultEffort);
+            if (fallback != null) return fallback.Id;
+            HelperEffort first = FastestEffort(model);
+            return first == null ? "" : first.Id;
+        }
+
+        private static string EffortDisplayLabel(HelperEffort effort)
+        {
+            if (effort == null) return "";
+            switch ((effort.Id ?? "").Trim().ToLowerInvariant())
+            {
+                case "off":
+                case "none":
+                case "disabled": return "最快（不思考）";
+                case "minimal":
+                case "min": return "极快";
+                case "low": return "较快";
+                case "medium":
+                case "med": return "中速";
+                case "normal": return "标准";
+                case "high": return "均衡";
+                case "xhigh": return "更深";
+                case "max": return "最深（较慢）";
+                default: return string.IsNullOrWhiteSpace(effort.Name) ? effort.Id : effort.Name;
+            }
+        }
+
+        private void UpdateSpeedControl()
+        {
+            if (_wiped || _effortSlider == null || _effortSlider.IsDisposed) return;
+            bool previous = _updatingSpeed;
+            _updatingSpeed = true;
+            try
+            {
+                HelperModel model = ResolveSpeedModel();
+                if (!string.IsNullOrEmpty(_effortOverride) && FindEffort(model, _effortOverride) == null)
+                    _effortOverride = "";
+                IList<HelperEffort> options = model == null ? new List<HelperEffort>() : model.Efforts;
+                string selected = "";
+                if (!string.IsNullOrEmpty(_effortOverride) && FindEffort(model, _effortOverride) != null)
+                    selected = _effortOverride;
+                else if (!string.IsNullOrEmpty(_routeEffortForDisplay) &&
+                         FindEffort(model, _routeEffortForDisplay) != null)
+                    selected = _routeEffortForDisplay;
+                else
+                    selected = ConfiguredEffortId(model);
+
+                int selectedIndex = -1;
+                for (int i = 0; i < options.Count; i++)
+                {
+                    if (string.Equals(options[i].Id, selected, StringComparison.OrdinalIgnoreCase))
+                    {
+                        selectedIndex = i;
+                        break;
+                    }
+                }
+                if (selectedIndex < 0 && options.Count > 0) selectedIndex = 0;
+                _effortSlider.SetOptions(options, selected);
+                _effortSlider.SelectedIndex = selectedIndex;
+                _speedRow.Visible = model != null && options.Count > 0;
+                HelperEffort display = _effortSlider.SelectedEffort;
+                _effortValue.Text = string.IsNullOrEmpty(selected)
+                    ? "不可调"
+                    : EffortDisplayLabel(display);
+                _defaultEffortButton.Enabled = _effortOverride.Length > 0;
+            }
+            finally
+            {
+                _updatingSpeed = previous;
+            }
+        }
+
+        private void EffortSliderOnChanged(object sender, EventArgs e)
+        {
+            if (_updatingSpeed || _wiped) return;
+            string id = _effortSlider.SelectedEffortId;
+            if (string.IsNullOrEmpty(id)) return;
+            _effortOverride = id;
+            _routeEffortForDisplay = "";
+            _effortValue.Text = EffortDisplayLabel(_effortSlider.SelectedEffort);
+            _defaultEffortButton.Enabled = true;
+            if (_streaming)
+            {
+                _statusText = "思考速度已调整，下一轮生效";
+                UpdateControls();
+            }
+        }
+
+        internal void OnConfigUpdated()
+        {
+            if (_wiped) return;
+            _routeEffortForDisplay = "";
+            UpdateSpeedControl();
+        }
+
+        private void ApplyRouteMessage(Dictionary<string, object> msg)
+        {
+            string provider = HelperConfig.Field(msg, "provider");
+            string model = HelperConfig.Field(msg, "model");
+            string effort = HelperConfig.Field(msg, "reasoningEffort");
+            if (!string.IsNullOrEmpty(provider)) _routeProvider = provider;
+            if (!string.IsNullOrEmpty(model)) _routeModel = model;
+            if (!string.IsNullOrEmpty(effort))
+            {
+                _routeEffortForDisplay = effort;
+                if (!string.IsNullOrEmpty(_requestEffort) &&
+                    !string.Equals(_requestEffort, effort, StringComparison.OrdinalIgnoreCase))
+                    _effortOverride = effort;
+            }
+            UpdateSpeedControl();
+        }
+
+        private void OnContentWidthMeasured(int contentWidth)
+        {
+            if (_wiped || _userResized || contentWidth <= 0) return;
+            Rectangle area = Screen.FromControl(this).WorkingArea;
+            int maxWidth = Math.Min(Px(1240), Math.Max(Px(520), area.Width - Px(32)));
+            if (Width >= maxWidth) return;
+            int wanted = Px(contentWidth) + Px(16);
+            if (wanted <= _transcript.Width) return;
+            int oldWidth = Width;
+            int nextWidth = Math.Min(maxWidth, oldWidth + (wanted - _transcript.Width));
+            if (nextWidth <= oldWidth) return;
+            int left = Left - (nextWidth - oldWidth) / 2;
+            left = Math.Max(area.Left + Px(8), Math.Min(left, area.Right - nextWidth - Px(8)));
+            Bounds = new Rectangle(left, Top, nextWidth, Height);
+        }
+
         private void SetInitialBounds(Point anchor, bool preferAbove)
         {
             var area = Screen.FromPoint(anchor).WorkingArea;
-            int width = Math.Min(Px(420), Math.Max(Px(340), area.Width - Px(16)));
-            int height = Math.Min(Px(_isAsk ? 360 : 300), Math.Max(Px(240), area.Height - Px(16)));
+            int maxWidth = Math.Max(Px(320), area.Width - Px(24));
+            int maxHeight = Math.Max(Px(320), area.Height - Px(32));
+            int width = Math.Min(Px(860), maxWidth);
+            int height = Math.Min(Px(_isAsk ? 680 : 620), maxHeight);
             Size = new Size(width, height);
-            MinimumSize = new Size(Px(340), Px(240));
+            MinimumSize = new Size(Math.Min(Px(520), maxWidth), Math.Min(Px(420), maxHeight));
 
             int x = anchor.X - width / 2;
-            int y = preferAbove ? anchor.Y - height - Px(12) : anchor.Y + Px(12);
-            if (!preferAbove && y + height > area.Bottom - Px(8)) y = anchor.Y - height - Px(12);
+            int gap = Px(12);
+            int y = preferAbove ? anchor.Y - height - gap : anchor.Y + gap;
+            if (preferAbove && y < area.Top + Px(8)) y = anchor.Y + gap;
+            if (!preferAbove && y + height > area.Bottom - Px(8)) y = anchor.Y - height - gap;
             if (y + height > area.Bottom - Px(8)) y = area.Bottom - height - Px(8);
             if (y < area.Top + Px(8)) y = area.Top + Px(8);
             x = Math.Max(area.Left + Px(8), Math.Min(x, area.Right - width - Px(8)));
@@ -366,6 +655,8 @@ namespace DshSelect
                 { "action", _action },
                 { "text", _selectedText }
             };
+            _requestEffort = _effortOverride;
+            if (!string.IsNullOrEmpty(_requestEffort)) payload["reasoningEffort"] = _requestEffort;
             if (_isImage) payload["imagePath"] = _imagePath;
             if (_pendingFollowup)
             {
@@ -389,6 +680,12 @@ namespace DshSelect
             if (_wiped || msg == null) return;
             string type = HelperConfig.Field(msg, "type");
             string requestId = HelperConfig.Field(msg, "requestId");
+
+            if (type == "route")
+            {
+                if (!string.IsNullOrEmpty(requestId) && requestId == _runRequestId) ApplyRouteMessage(msg);
+                return;
+            }
 
             if (type == "delta" || type == "done" || type == "error")
             {
@@ -649,21 +946,18 @@ namespace DshSelect
         private void RenderTranscript()
         {
             if (_wiped || _transcript == null || _transcript.IsDisposed) return;
-            // RTF sizes are points and RichEdit applies the current DPI itself.
-            // Our GDI font is sized in physical pixels, so pass its logical size.
-            int bodyPixels = Math.Max(9, (int)Math.Round(_bodyFont.Size / _scale));
-            var document = new MarkdownRtf(_palette, bodyPixels);
+            var document = new TranscriptDocument();
             if (_isImage)
             {
-                document.AppendLabel("截图");
-                document.AppendPlain(_imageWidth > 0 && _imageHeight > 0
+                document.AddLabel("截图");
+                document.AddPlain(_imageWidth > 0 && _imageHeight > 0
                     ? "截图（" + _imageWidth + " × " + _imageHeight + "）"
                     : "已选择截图");
             }
             else
             {
-                document.AppendLabel("原文" + (_truncated ? "（已截断）" : ""));
-                document.AppendPlain(_selectedText);
+                document.AddLabel("原文" + (_truncated ? "（已截断）" : ""));
+                document.AddPlain(_selectedText);
             }
 
             for (int i = 0; i < _turns.Count; i++)
@@ -672,45 +966,30 @@ namespace DshSelect
                 if (turn == null) continue;
                 if (i > 0)
                 {
-                    document.AppendLabel("你");
-                    document.AppendPlain(turn.Question);
+                    document.AddLabel("你");
+                    document.AddPlain(turn.Question);
                 }
-                document.AppendLabel(_isAsk ? "AI" : "译文");
-                document.AppendMarkdown(turn.Answer);
+                document.AddLabel(_isAsk ? "AI" : "译文");
+                document.AddMarkdown(turn.Answer);
             }
 
             if (_streaming)
             {
                 if (_pendingFollowup)
                 {
-                    document.AppendLabel("你");
-                    document.AppendPlain(_pendingQuestion);
+                    document.AddLabel("你");
+                    document.AddPlain(_pendingQuestion);
                 }
-                document.AppendLabel(_isAsk ? "AI" : "译文");
-                document.AppendMarkdown(_currentAnswer.ToString());
+                document.AddLabel(_isAsk ? "AI" : "译文");
+                document.AddMarkdown(_currentAnswer.ToString());
             }
 
             if (!string.IsNullOrEmpty(_lastError))
             {
-                document.AppendLabel("错误");
-                document.AppendError(_lastError);
+                document.AddLabel("错误");
+                document.AddError(_lastError);
             }
-
-            _transcript.SuspendLayout();
-            try
-            {
-                _transcript.Rtf = document.Finish();
-                if (_transcript.TextLength > 0)
-                {
-                    _transcript.SelectionStart = _transcript.TextLength;
-                    _transcript.SelectionLength = 0;
-                    _transcript.ScrollToCaret();
-                }
-            }
-            finally
-            {
-                _transcript.ResumeLayout();
-            }
+            _transcript.SetDocument(document);
         }
 
         private void OnFormClosing(object sender, FormClosingEventArgs e)
@@ -731,7 +1010,10 @@ namespace DshSelect
         internal bool IsStreaming { get { return _streaming; } }
         internal string CurrentRequestId { get { return _runRequestId; } }
         internal TextBox InputBox { get { return _input; } }
-        internal RichTextBox TranscriptBox { get { return _transcript; } }
+        internal AnswerView TranscriptView { get { return _transcript; } }
+        internal RichTextBox TranscriptBox { get { return _transcript.FallbackBoxForTest; } }
+        internal ReasoningSpeedSlider EffortSliderForTest { get { return _effortSlider; } }
+        internal Button DefaultEffortButtonForTest { get { return _defaultEffortButton; } }
         internal Button SendButton { get { return _sendButton; } }
         internal Button SaveButton { get { return _save; } }
         internal void AppendDeltaForTests(string text) { AppendDeltaForTest(text); }

@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { compileNative } from "../lib/runtime-builder.js";
+import { compileNative, copyNativeRuntimeFiles } from "../lib/runtime-builder.js";
 
 test("native build cache tracks every C# source file", {
   skip: process.platform !== "win32", timeout: 100000
@@ -56,8 +56,14 @@ test("native Windows helper", {
     const exe = path.join(dir, "NativeChecks.exe");
     const checks = fileURLToPath(new URL("./NativeChecks.cs", import.meta.url));
     await compileNative(exe, ["/main:DshSelect.NativeChecks", checks]);
-    const run = (args) => promisify(execFile)(exe, args, { windowsHide: true, timeout: 20000 });
-    await t.test("toolbar labels and the ask window follow-up composer", () => run(["ui"]));
+    copyNativeRuntimeFiles(dir);
+    const run = (args, env = {}) => promisify(execFile)(exe, args, {
+      windowsHide: true, timeout: 45000, env: { ...process.env, ...env }
+    });
+    await t.test("toolbar labels and the ask window follow-up composer", () =>
+      run(["ui"], { DSH_ASK_LENS_DISABLE_WEBVIEW: "1" }));
+    await t.test("WebView2 renders tables, formulas and transcript labels", () =>
+      run(["web"], { DSH_ASK_LENS_DISABLE_WEBVIEW: "0" }));
     await t.test("Windows UI Automation reads selections and excludes carets and passwords", () => run(["selection"]));
     await t.test("helper process starts, accepts config and shuts down", async (t) => {
       const child = spawn(exe, ["pipe"], { windowsHide: true, timeout: 15000 });
@@ -97,14 +103,14 @@ test("native Windows helper", {
       }
     });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } catch { /* WebView2 child processes may release files after the test exits */ }
   }
 });
 
 test("WebView2 reads the selected paragraph when keyboard focus stays on a button", {
   skip: process.platform !== "win32", timeout: 100000
 }, async (t) => {
-  const sdk = process.env.DSH_SELECT_WEBVIEW2_DIR;
+  const sdk = process.env.DSH_SELECT_WEBVIEW2_DIR || fileURLToPath(new URL("../native/webview2", import.meta.url));
   const names = ["Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll"];
   if (!sdk || !names.every((name) => fs.existsSync(path.join(sdk, name)))) {
     return t.skip("Optional WebView2 test SDK not installed");
@@ -114,10 +120,10 @@ test("WebView2 reads the selected paragraph when keyboard focus stays on a butto
     const exe = path.join(dir, "WebSelectionChecks.exe");
     for (const name of names) fs.copyFileSync(path.join(sdk, name), path.join(dir, name));
     await compileNative(exe, ["/main:DshSelect.WebSelectionChecks",
-      fileURLToPath(new URL("./WebSelectionChecks.cs", import.meta.url)),
-      ...names.slice(0, 2).map((name) => "/r:" + path.join(dir, name))]);
+      fileURLToPath(new URL("./WebSelectionChecks.cs", import.meta.url))]);
+    copyNativeRuntimeFiles(dir);
     await promisify(execFile)(exe, [], { windowsHide: true, timeout: 15000 });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } catch { /* WebView2 child processes may release files after the test exits */ }
   }
 });

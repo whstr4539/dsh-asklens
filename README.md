@@ -47,13 +47,15 @@ AskLens（包名 `dsh-asklens`）是一个 [DeepSeek Harness](https://github.com
 - **截图问AI**：识别截图中的文字、界面、人物、物品、图表或代码并解释；追问时继续携带截图。
 - **截图翻译**：先完整提取图片中的文字（OCR），再翻译成设置中的目标语言。
 - **多轮追问**：问AI 窗口底部常驻输入框；按 `Enter` 发送，`Shift+Enter` 换行。窗口只保留一个当前会话，新操作会替换旧窗口。
-- **Markdown 渲染**：回答支持标题、强调、行内代码、代码块、列表、引用和链接。复制和保存仍然使用原始 Markdown 文本。
+- **Markdown、公式和表格渲染**：回答由内嵌 WebView2 渲染，支持标题、强调、行内代码、代码块、列表、引用和链接，也支持 Markdown 表格、行内/独立 LaTeX 公式、矩阵以及 `\ce{}` 化学式。宽表格和长公式可以横向滚动，不会撑破窗口或被截断。复制和保存仍然使用原始 Markdown 文本。
+- **窗口尺寸自适应**：回答窗默认以更大的宽高打开，可拖动缩放、双击标题栏或点最大化按钮；遇到宽表格会自动扩展窗口，最多到当前屏幕可视范围。窗口仍可手动缩小，表格和公式会在内容区内滚动。
+- **思考速度自由调整**：每个回答窗都有一个“思考速度”滑块，直接覆盖当前模型声明的全部档位（例如 `off / low / high / max`）；拖动后从下一次请求开始生效，同一窗口的追问会沿用。齿轮设置和 DSH 设置页继续管理全局默认、模型和“自动最快”；窗口里的“默认”按钮清除本次覆盖。
 - **模型与推理等级可设置**：默认跟随 DSH 当前默认模型和推理等级，也可以指定 DSH 中任意已配置模型，以及模型支持的推理档位。
 - **保存为 DSH 会话**：保存到已注册工作区或“未分组”；截图会作为图片附件一并保存。
-- **原生小窗**：工具条、设置窗和回答窗口都是 WinForms 原生窗口，不启动浏览器或 WebView2。
+- **原生小窗**：工具条和设置窗都是 WinForms 原生窗口；回答内容使用进程内的 WebView2 控件渲染，不打开外部浏览器。系统没有 WebView2 Runtime 时自动回退到原生 RichTextBox（公式和表格会退化为文本）。
 - **主题适配**：适配 Windows 深色/浅色主题；工具条使用圆角胶囊和机器人头线稿图标，按钮带悬停反馈。
 
-![问AI 窗口：Markdown 渲染和底部追问输入框](docs/answer.png)
+![问AI 窗口：表格、LaTeX 公式、思考速度滑块和底部追问输入框](docs/answer.png)
 
 ![设置窗：模型、推理等级和翻译语言](docs/settings.png)
 
@@ -61,7 +63,7 @@ AskLens（包名 `dsh-asklens`）是一个 [DeepSeek Harness](https://github.com
 
 ### 从 npm / 社区市场
 
-`dsh-asklens` 发布到 npm 后，可以直接通过 DSH CLI 安装：
+可以直接通过 DSH CLI 安装：
 
 ```powershell
 dsh plugin --profile web add dsh-asklens@latest
@@ -143,12 +145,23 @@ npm run build:native
 
 两个入口的模型设置会同步；界面里的模型列表来自 DSH 的 provider 配置。
 
+### 思考速度滑块
+
+回答窗口底部、“继续提问”输入框上方有一条“思考速度”滑块：
+
+- 滑块上的每一个刻度都对应当前模型真实声明的推理档位，不会伪造模型不支持的连续数值。档位按从快到深排列，例如 `deepseek-flash` 是 `off → low → high → max`。
+- 拖动滑块只会覆盖**当前这个回答窗口**，不会改变 DSH 的默认等级或齿轮里的全局设置；下一次请求开始生效，正在生成的回答不会被中断。
+- 滑块右侧的“默认”按钮清除本次覆盖，重新跟随齿轮 / DSH 设置里的模型与推理策略。
+- 如果当前请求因截图切换到另一个支持图片的模型，滑块会换成那个模型实际支持的档位，并显示实际使用的档位。
+- 齿轮设置和 DSH 设置页仍保留“跟随 DSH 默认”“自动（最快）”和具体档位，用来管理新窗口的默认策略。
+
 补充行为：
 
 - 问AI 的文本请求默认跟随 DSH 默认，不再固定压到最快档；
 - 同一个问AI窗口内，追问沿用该会话开始时的模型，新开的窗口才应用新的模型设置；
 - 当前模型不支持图片时，截图会自动改用支持图片输入的模型；
-- 如果某个模型没有声明推理档位，它仍然可以正常问答，设置里只会显示可用的默认/自动选项。
+- 如果某个模型没有声明推理档位，它仍然可以正常问答；滑块会隐藏，设置里只显示可用的默认/自动选项；
+- “推理速度”在模型侧由推理强度决定，因此可调范围以模型声明的档位为准，而不是任意连续速度。
 
 ## 保存会话
 
@@ -181,7 +194,8 @@ DSH 宿主进程
     ├─ 全局鼠标/键盘钩子与选区读取（UI Automation，剪贴板兜底）
     ├─ 剪贴板截图监听
     ├─ WinForms 工具条、设置窗、回答窗口、保存对话框
-    ├─ Markdown → RTF 渲染
+    ├─ 回答窗：内嵌 WebView2 + markdown-it + KaTeX 离线渲染；无 WebView2 时回退 RichTextBox（RTF）
+    ├─ 思考速度滑块、宽表格自动扩窗、窗口最大化
     └─ 通过 JSONL 与 Host 通信
 
 DSH Web 客户端
@@ -192,10 +206,13 @@ DSH Web 客户端
 
 - 设置文件：`%DSH_HOME%\dsh-asklens\settings.json`，保存翻译目标语言、模型和推理等级；
 - 原生助手：`%DSH_HOME%\dsh-asklens\AskLensHelper.exe`；
+- 回答渲染资源：`%DSH_HOME%\dsh-asklens\renderer`（本地 HTML/CSS/JS 与 KaTeX 字体，路径由随包的 `native/renderer` 复制）；Markdown 和公式不会发到 CDN 或第三方服务；
+- WebView2 用户数据：`%LOCALAPPDATA%\AskLens\WebView2`（只用于内嵌渲染控件，不读取浏览器资料）；
 - 截图临时目录：`%DSH_HOME%\dsh-asklens\screenshots`，宿主启动时清理 7 天前的 PNG；
 - 未分组会话目录：`%DSH_HOME%\dsh-asklens\ungrouped-sessions`；
 - 插件不保存模型 API Key，也没有自己的问答历史数据库；
 - 插件不包含遥测或额外分析服务；
+- WebView2 页面启用 CSP，禁用远程脚本；原始 HTML 会被转义，只有 http/https/mailto 链接会交给系统浏览器打开；
 - 模型请求使用 DSH 的模型服务，因此会受你配置的 provider 和 DSH 的隐私策略约束；
 - 只有点击“保存”时才会创建 DSH 会话；临时问答只保留在当前浮窗。
 
@@ -228,14 +245,15 @@ $env:DSH_TEST_PACKAGE_ROOT = "$HOME\.dsh\profiles\node_modules\@deepseek-ai\dsh"
 node --test test\dsh-runtime.test.mjs
 ```
 
-当前开发环境的完整测试结果：**22 项测试，20 项通过，2 项条件跳过**（原生剪贴板隔离窗口站无法创建、WebView2 测试 SDK 未安装）。跳过项不影响插件功能。
+当前开发环境的完整测试结果：**31 项测试，30 项通过，1 项条件跳过**（原生剪贴板隔离窗口站无法创建）。跳过项不影响插件功能。
 
 测试覆盖：
 
 - 宿主：设置保存、协议、流式问答、截图/图片附件、模型与推理路由、图片模型回退、会话保存；
 - DSH 运行时：真实 Cordis 服务、真实附件服务、v4 会话创建；
 - 客户端：设置页模型/推理/翻译交互；
-- 原生：工具条机器人头、图片工具条、问AI/翻译窗口、设置窗、C# 配置解析。
+- 原生：工具条机器人头、图片工具条、问AI/翻译窗口、设置窗、C# 配置解析；
+- 渲染与 WebView2：表格、行内/独立公式、矩阵、化学式、代码块内公式、转义与链接安全、宽表格自动扩窗、每窗思考速度覆盖。
 
 ## 已知限制
 
@@ -245,7 +263,9 @@ node --test test\dsh-runtime.test.mjs
 - 截图识别依赖支持图片输入的模型；没有可用识图模型时会给出错误；
 - 推理等级由模型声明；部分模型可能不提供细粒度档位；
 - 回答窗口不支持嵌入截图缩略图；截图会保存在保存后的 DSH 会话里；
-- Markdown 支持标题、强调、代码、列表、引用和链接；表格、图片等高级语法目前仍以文本形式显示；
+- 回答用 WebView2 内嵌渲染；无 WebView2 Runtime 时回退 RichTextBox，此时公式和表格会以可读的原始 Markdown 文本显示。WebView2 Runtime 通常随 Windows 10/11 的 Microsoft Edge 一起安装；
+- 公式、表格由随包的 markdown-it 与 KaTeX 离线渲染；回答中的 Markdown 图片不会自动加载，只显示为可点击链接或替代文本，避免渲染页面发起外部图片请求；
+- 思考速度滑块的档位数量取决于模型；`deepseek-flash` 提供 `off / low / high / max` 四个档位，不能设置为模型未声明的连续速度；
 - 仅“问AI”窗口支持继续提问，翻译窗口没有输入框；
 - 同一个回答窗口只保留一次划词或截图结果。
 
@@ -255,4 +275,6 @@ node --test test\dsh-runtime.test.mjs
 - 当前维护者：[whstr4539](https://github.com/whstr4539)。
 - 机器人头图标为 AskLens 的原创 SVG 线稿，灵感来自钢铁侠头盔的轮廓和眼缝；它是通用机器人图标，与 Marvel 或 DeepSeek 均无关联或背书。
 - AskLens 是社区第三方插件，不是 DeepSeek 官方项目。
+- 回答渲染使用 [markdown-it](https://github.com/markdown-it/markdown-it) 和 [KaTeX](https://katex.org/)（均为 MIT）；随包的许可证在 `native/renderer/vendor/`。
+- 内嵌渲染使用 Microsoft [WebView2](https://learn.microsoft.com/microsoft-edge/webview2/) SDK 1.0.4402.50；SDK 的许可证在 `native/webview2/LICENSE.txt`。
 - 许可证：[MIT](LICENSE)。原项目版权归 sunclxxx 所有；AskLens 重写部分版权归 whstr4539 所有。

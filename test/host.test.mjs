@@ -258,7 +258,7 @@ async function setup(t, options = {}) {
   if (options.beforeApply) options.beforeApply(dir);
   apply(context.ctx, {
     spawnHelper() {
-      setImmediate(() => helper.send({ type: "ready", version: "2.3.0", pid: helper.child.pid }));
+      setImmediate(() => helper.send({ type: "ready", version: "2.4.0", pid: helper.child.pid }));
       return helper.child;
     }
   });
@@ -713,6 +713,35 @@ test("plugin model and reasoning overrides drive requests and screenshots use an
   assert.equal(call.provider, "alt");
   assert.equal(call.model, "alt-model");
   assert.equal(call.reasoningEffort, "low");
+});
+
+test("a per-request thinking-speed override controls only that run and falls back when unsupported", async (t) => {
+  const { helper, llmState } = await setup(t, {
+    llm: {
+      outputs: ["first", "second", "third"],
+      modelInfo: {
+        reasoning: {
+          efforts: [{ id: "high", name: "High" }, { id: "low", name: "Low" }, { id: "off", name: "Off" }],
+          defaultEffort: "high"
+        }
+      }
+    }
+  });
+  const ask = async (requestId, extra = {}) => {
+    helper.send({ type: "run", requestId, action: "ask", text: "hello", ...extra });
+    const route = await helper.waitFor((message) => message.requestId === requestId && message.type === "route");
+    await helper.waitFor((message) => message.requestId === requestId && message.type === "done");
+    return { route, call: llmState.calls.at(-1) };
+  };
+  let result = await ask("speed-low", { reasoningEffort: "low" });
+  assert.equal(result.route.reasoningEffort, "low");
+  assert.equal(result.call.reasoningEffort, "low");
+  result = await ask("speed-unsupported", { reasoningEffort: "max" });
+  assert.equal(result.route.reasoningEffort, "high");
+  assert.equal(result.call.reasoningEffort, "high");
+  result = await ask("speed-default");
+  assert.equal(result.route.reasoningEffort, "high");
+  assert.equal(result.call.reasoningEffort, "high");
 });
 
 test("cancel aborts the active model stream without emitting a result", async (t) => {

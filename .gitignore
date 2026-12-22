@@ -3,6 +3,9 @@ node_modules/
 *.tmp
 *.exe
 *.dll
+!native/webview2/Microsoft.Web.WebView2.Core.dll
+!native/webview2/Microsoft.Web.WebView2.WinForms.dll
+!native/webview2/WebView2Loader.dll
 *.pdb
 dist/
 coverage/

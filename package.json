@@ -1,7 +1,7 @@
 {
   "name": "dsh-asklens",
   "displayName": "AskLens",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "AskLens — Windows selection and screenshot Q&A plugin for DeepSeek Harness: select text or copy a screenshot, choose the DSH model and reasoning level, ask AI with follow-up questions, read Markdown-rendered answers or translate, and save the conversation to a DSH workspace or ungrouped.",
   "author": "whstr4539",
   "contributors": [

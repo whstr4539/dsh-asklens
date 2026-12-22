@@ -91,7 +91,7 @@ namespace DshSelect
             SendJson(new Dictionary<string, object>
             {
                 { "type", "ready" },
-                { "version", "2.3.0" },
+                { "version", "2.4.0" },
                 { "pid", _ownPid }
             });
         }
@@ -611,6 +611,7 @@ namespace DshSelect
             {
                 _config.ApplyFromDictionary(message);
                 _hasHostConfig = true;
+                if (_answerWindow != null && !_answerWindow.IsDisposed) _answerWindow.OnConfigUpdated();
                 return;
             }
             if (type == "settingsError")
@@ -623,7 +624,7 @@ namespace DshSelect
                 return;
             }
             if (type == "delta" || type == "done" || type == "error" ||
-                type == "workspaces" || type == "saved")
+                type == "workspaces" || type == "saved" || type == "route")
             {
                 if (_answerWindow != null && !_answerWindow.IsDisposed) _answerWindow.HandleHostMessage(message);
             }

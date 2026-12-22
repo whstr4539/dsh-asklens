@@ -237,7 +237,7 @@ dshfind 的描述来自仓库元数据；把 GitHub 仓库的 description 和 RE
 1. 修改代码和 README；
 2. 更新 `package.json` 的 `version`；
 3. 跑完整测试；
-4. `git commit` 并打标签，例如 `v2.3.1`；
+4. `git commit` 并打标签，例如 `v2.4.0`；
 5. `npm publish`；
 6. 推送 GitHub 和 tag；
 7. 如果目录条目的分类或描述需要改，再向 1024Store 发只修改对应条目 JSON 的 PR（这类 PR 需要维护者人工审核）；
