@@ -27,13 +27,19 @@ AskLens（包名 `dsh-asklens`）是一个 [DeepSeek Harness](https://github.com
 
 ## 目录
 
+- [目录](#目录)
 - [功能](#功能)
 - [安装](#安装)
+  - [从 npm / 社区市场](#从-npm--社区市场)
+  - [从源码安装](#从源码安装)
 - [使用](#使用)
+  - [行为说明](#行为说明)
 - [模型与推理等级](#模型与推理等级)
+  - [思考速度滑块](#思考速度滑块)
 - [保存会话](#保存会话)
-- [设计与数据](#设计与数据)
 - [开发与测试](#开发与测试)
+  - [目录结构](#目录结构)
+  - [运行测试](#运行测试)
 - [已知限制](#已知限制)
 - [致谢与许可](#致谢与许可)
 
@@ -68,10 +74,6 @@ AskLens（包名 `dsh-asklens`）是一个 [DeepSeek Harness](https://github.com
 ```powershell
 dsh plugin --profile web add dsh-asklens@latest
 ```
-
-也可以打开 DSH Desktop 的 **插件 → 添加插件 → 安装第三方插件**。DSH Desktop 的 `desktop` profile 由 Electron 管理，不要直接对 `desktop` 执行 CLI 的 `add`。
-
-DSH Desktop 的社区市场（Community Market）支持从用户添加的索引源安装。需要在 **插件 → 发现** 中添加 1024Store、dshfind 等索引源，然后搜索“AskLens”或 `dsh-asklens`。如果当前版本看不到“发现”页，可以到「实验性插件」里启用「自定义插件市场」。
 
 ### 从源码安装
 
@@ -110,14 +112,6 @@ npm run build:native
 4. 问AI 窗口打开后，底部输入框可以继续追问；
 5. 需要保存时，点击窗口右上角的 **保存**，选择工作区或“未分组”。
 
-### 截图
-
-- **问AI**：把截图发给支持图片输入的模型，识别图中内容并解释；
-- **翻译**：先提取图中文字，再按当前目标语言翻译；
-- 追问会继续携带原截图；
-- 保存截图会话时，截图会作为图片附件写入第一轮用户消息。
-
-截图功能依赖截图工具把图片复制到剪贴板（Windows 默认截图工具和常见聊天软件截图默认如此）。只保存为文件、没有进入剪贴板的截图不会触发工具条；复制其他图片到剪贴板也会触发。
 
 ### 行为说明
 
@@ -153,15 +147,6 @@ npm run build:native
 - 拖动滑块只会覆盖**当前这个回答窗口**，不会改变 DSH 的默认等级或齿轮里的全局设置；下一次请求开始生效，正在生成的回答不会被中断。
 - 滑块右侧的“默认”按钮清除本次覆盖，重新跟随齿轮 / DSH 设置里的模型与推理策略。
 - 如果当前请求因截图切换到另一个支持图片的模型，滑块会换成那个模型实际支持的档位，并显示实际使用的档位。
-- 齿轮设置和 DSH 设置页仍保留“跟随 DSH 默认”“自动（最快）”和具体档位，用来管理新窗口的默认策略。
-
-补充行为：
-
-- 问AI 的文本请求默认跟随 DSH 默认，不再固定压到最快档；
-- 同一个问AI窗口内，追问沿用该会话开始时的模型，新开的窗口才应用新的模型设置；
-- 当前模型不支持图片时，截图会自动改用支持图片输入的模型；
-- 如果某个模型没有声明推理档位，它仍然可以正常问答；滑块会隐藏，设置里只显示可用的默认/自动选项；
-- “推理速度”在模型侧由推理强度决定，因此可调范围以模型声明的档位为准，而不是任意连续速度。
 
 ## 保存会话
 
@@ -175,46 +160,6 @@ npm run build:native
 - 关闭窗口不会自动保存。
 
 ![保存到工作区或未分组](docs/save-dialog.png)
-
-## 设计与数据
-
-### 架构
-
-```text
-DSH 宿主进程
-  lib/index.js（Cordis Host 插件）
-    ├─ 管理原生助手子进程：stdin/stdout JSONL 协议
-    ├─ 通过 ctx.llm 读取模型目录、推理档位并调用文本/图片模型
-    ├─ 通过 attachments 保存截图，并通过 sessionPersistence 保存会话
-    ├─ 通过 workspaceRegistry 关联工作区
-    ├─ 通过 api-session/added 通知会话列表刷新
-    └─ 为 DSH 设置页提供 HTTP API
-
-原生助手 AskLensHelper.exe
-    ├─ 全局鼠标/键盘钩子与选区读取（UI Automation，剪贴板兜底）
-    ├─ 剪贴板截图监听
-    ├─ WinForms 工具条、设置窗、回答窗口、保存对话框
-    ├─ 回答窗：内嵌 WebView2 + markdown-it + KaTeX 离线渲染；无 WebView2 时回退 RichTextBox（RTF）
-    ├─ 思考速度滑块、宽表格自动扩窗、窗口最大化
-    └─ 通过 JSONL 与 Host 通信
-
-DSH Web 客户端
-    └─ 设置 → AskLens（模型、推理等级、翻译语言、监听状态）
-```
-
-### 数据与隐私
-
-- 设置文件：`%DSH_HOME%\dsh-asklens\settings.json`，保存翻译目标语言、模型和推理等级；
-- 原生助手：`%DSH_HOME%\dsh-asklens\AskLensHelper.exe`；
-- 回答渲染资源：`%DSH_HOME%\dsh-asklens\renderer`（本地 HTML/CSS/JS 与 KaTeX 字体，路径由随包的 `native/renderer` 复制）；Markdown 和公式不会发到 CDN 或第三方服务；
-- WebView2 用户数据：`%LOCALAPPDATA%\AskLens\WebView2`（只用于内嵌渲染控件，不读取浏览器资料）；
-- 截图临时目录：`%DSH_HOME%\dsh-asklens\screenshots`，宿主启动时清理 7 天前的 PNG；
-- 未分组会话目录：`%DSH_HOME%\dsh-asklens\ungrouped-sessions`；
-- 插件不保存模型 API Key，也没有自己的问答历史数据库；
-- 插件不包含遥测或额外分析服务；
-- WebView2 页面启用 CSP，禁用远程脚本；原始 HTML 会被转义，只有 http/https/mailto 链接会交给系统浏览器打开；
-- 模型请求使用 DSH 的模型服务，因此会受你配置的 provider 和 DSH 的隐私策略约束；
-- 只有点击“保存”时才会创建 DSH 会话；临时问答只保留在当前浮窗。
 
 ## 开发与测试
 
@@ -272,9 +217,8 @@ node --test test\dsh-runtime.test.mjs
 ## 致谢与许可
 
 - AskLens 基于 [sunclxxx/dsh-select](https://github.com/sunclxxx/dsh-select) 1.3.0（MIT）的底层选区读取能力；工具条、宿主协议、回答窗口、设置页和会话保存均重新实现。
-- 当前维护者：[whstr4539](https://github.com/whstr4539)。
-- 机器人头图标为 AskLens 的原创 SVG 线稿，灵感来自钢铁侠头盔的轮廓和眼缝；它是通用机器人图标，与 Marvel 或 DeepSeek 均无关联或背书。
+- 机器人头图标为 AskLens 的原创 SVG 线稿。
 - AskLens 是社区第三方插件，不是 DeepSeek 官方项目。
 - 回答渲染使用 [markdown-it](https://github.com/markdown-it/markdown-it) 和 [KaTeX](https://katex.org/)（均为 MIT）；随包的许可证在 `native/renderer/vendor/`。
 - 内嵌渲染使用 Microsoft [WebView2](https://learn.microsoft.com/microsoft-edge/webview2/) SDK 1.0.4402.50；SDK 的许可证在 `native/webview2/LICENSE.txt`。
-- 许可证：[MIT](LICENSE)。原项目版权归 sunclxxx 所有；AskLens 重写部分版权归 whstr4539 所有。
+- 许可证：[MIT](LICENSE)。
